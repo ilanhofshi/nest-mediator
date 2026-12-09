@@ -125,6 +125,8 @@ import { GetUserHandler } from './queries/get-user.handler';
 export class UserModule {}
 ```
 
+`MediatorModule.forRoot()` is global by default, so feature modules can inject `Mediator` without importing `MediatorModule` again. Pass `global: false` to opt out.
+
 ### Using the Mediator
 
 Inject the `Mediator` service and use it to execute commands and queries:
@@ -249,6 +251,63 @@ export class AppModule {}
 ```
 
 Behaviors execute in the order they are registered, wrapping around the actual command/query handler.
+
+### Injecting services into behaviors
+
+Behaviors are created inside `MediatorModule`. To inject providers from your own modules, pass those modules in `imports`:
+
+```typescript
+MediatorModule.forRoot({
+  imports: [DatabaseModule],
+  pipelineBehaviors: [TransactionBehavior],
+});
+```
+
+### Running a behavior only for some requests
+
+Implement `appliesTo` to choose which requests a behavior runs for:
+
+```typescript
+@Injectable()
+export class TransactionBehavior implements IPipelineBehavior {
+  constructor(private readonly db: Database) {}
+
+  appliesTo(request: MediatorRequest) {
+    return request instanceof Command; // commands only
+  }
+
+  async handle<T>(request: MediatorRequest<T>, next: () => Promise<T>) {
+    return this.db.transaction(() => next());
+  }
+}
+```
+
+Or skip behaviors for one command or query with `@SkipBehaviors`:
+
+```typescript
+@SkipBehaviors(LoggingBehavior)
+export class HealthCheckQuery extends Query<boolean> {}
+```
+
+### Typed options
+
+`MediatorExecuteOptions` accepts any key. Add typed keys with declaration merging:
+
+```typescript
+declare module 'nest-mediator' {
+  interface MediatorExecuteOptions {
+    skipValidation?: boolean;
+  }
+}
+```
+
+### Events
+
+`mediator.publish(event)` and `mediator.publishAll(events)` send `IEvent` instances to their `@EventsHandler` handlers. Events do not pass through pipeline behaviors.
+
+### Requests must extend Command or Query
+
+Commands must extend `Command` and queries must extend `Query` from `@nestjs/cqrs`. Anything else is rejected with a `TypeError`, instead of being sent to the wrong bus.
 
 ### Validation Behavior with Joi
 
@@ -389,13 +448,16 @@ Now any validator decorated with `@ValidatorFor(CommandOrQuery)` will be automat
 
 ```typescript
 interface IMediatorOptions {
-  pipelineBehaviors: Type<IPipelineBehavior>[];
+  pipelineBehaviors?: Type<IPipelineBehavior>[]; // outermost first
+  imports?: ModuleMetadata['imports']; // modules the behaviors inject from
+  global?: boolean; // default true
 }
 ```
 
 ### Mediator
 
-- `execute<T>(commandOrQuery: Command<T> | Query<T>, options?: any): Promise<T>` - Executes a command or query through the pipeline with optional options passed to behaviors
+- `execute<T>(commandOrQuery: Command<T> | Query<T>, options?: MediatorExecuteOptions): Promise<T>` - Executes a command or query through the pipeline with optional options passed to behaviors
+- `publish(event: IEvent): void` and `publishAll(events: IEvent[]): void` - Publish events to their handlers
 
 ### IPipelineBehavior
 
@@ -406,8 +468,9 @@ interface IPipelineBehavior {
   handle<T>(
     request: Command<T> | Query<T>,
     next: () => Promise<T>,
-    options?: any,
+    options?: MediatorExecuteOptions,
   ): Promise<T>;
+  appliesTo?(request: Command<unknown> | Query<unknown>): boolean;
 }
 ```
 

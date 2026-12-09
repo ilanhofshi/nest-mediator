@@ -1,6 +1,6 @@
 {
   "name": "nest-mediator",
-  "version": "0.0.5",
+  "version": "0.1.0",
   "description": "A mediator pattern implementation for NestJS with pipeline behaviors support",
   "author": "Ilan Hofshi",
   "license": "MIT",
@@ -55,6 +55,7 @@
     "@nestjs/platform-express": "^11.0.1",
     "@nestjs/schematics": "^11.0.0",
     "@nestjs/testing": "^11.0.1",
+    "@swc/core": "^1.16.30",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.7",
     "@types/supertest": "^6.0.2",
@@ -71,6 +72,8 @@
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^5.7.3",
-    "typescript-eslint": "^8.20.0"
+    "typescript-eslint": "^8.20.0",
+    "unplugin-swc": "^2.0.0",
+    "vitest": "^3.2.7"
   }
 }

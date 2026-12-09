@@ -9,11 +9,12 @@ export const PIPELINE_BEHAVIORS = Symbol('PIPELINE_BEHAVIORS');
 @Module({})
 export class MediatorModule {
   static forRoot(options?: IMediatorOptions): DynamicModule {
-    const pipelineBehaviors = options?.pipelineBehaviors || [];
+    const pipelineBehaviors = options?.pipelineBehaviors ?? [];
 
     return {
       module: MediatorModule,
-      imports: [CqrsModule.forRoot()],
+      global: options?.global ?? true,
+      imports: [CqrsModule.forRoot(), ...(options?.imports ?? [])],
       providers: [
         ...pipelineBehaviors,
         {

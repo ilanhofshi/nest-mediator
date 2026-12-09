@@ -1,59 +1,35 @@
-import { Command, Query } from '@nestjs/cqrs';
-import { IPipelineBehavior, IPipelineBehaviorHandler } from './interfaces';
+import { IPipelineBehavior, MediatorRequest } from './interfaces';
+import { MediatorExecuteOptions } from './interfaces/execute-options.interface';
+import { isBehaviorSkipped } from './skip-behaviors.decorator';
 
 export class PipelineBehaviorInvoker {
-  handlers: IPipelineBehaviorHandler[] = [];
+  readonly behaviors: IPipelineBehavior[];
+
   constructor(pipes: IPipelineBehavior[]) {
-    for (let i = 0; i < pipes.length; i++) {
-      this.addPipe(pipes[i]);
-    }
+    this.behaviors = [...pipes];
   }
 
   addPipe(pipe: IPipelineBehavior): void {
-    const handler: IPipelineBehaviorHandler = {
-      pipe,
-      next: null,
-    };
-
-    if (this.handlers.length > 0) {
-      this.handlers[this.handlers.length - 1].next = handler;
-    }
-    this.handlers.push(handler);
+    this.behaviors.push(pipe);
   }
 
   invoke<X>(
-    request: Command<X> | Query<X>,
+    request: MediatorRequest<X>,
     commandOrQueryHandler: () => Promise<X>,
-    options?: any,
+    options?: MediatorExecuteOptions,
   ): Promise<X> {
-    return this.invokeNext(
-      request,
-      this.handlers[0],
-      commandOrQueryHandler,
-      options,
+    const active = this.behaviors.filter(
+      (behavior) =>
+        !isBehaviorSkipped(request, behavior) &&
+        (behavior.appliesTo ? behavior.appliesTo(request) : true),
     );
-  }
 
-  invokeNext<X>(
-    request: Command<X> | Query<X>,
-    pipeHandler: IPipelineBehaviorHandler,
-    commandOrQueryHandler: () => Promise<X>,
-    options?: any,
-  ): Promise<X> {
-    if (!pipeHandler) {
-      return commandOrQueryHandler();
-    }
+    const run = (index: number): Promise<X> => {
+      const behavior = active[index];
+      if (!behavior) return commandOrQueryHandler();
+      return behavior.handle<X>(request, () => run(index + 1), options);
+    };
 
-    return pipeHandler.pipe.handle<X>(
-      request,
-      () =>
-        this.invokeNext<X>(
-          request,
-          pipeHandler.next!,
-          commandOrQueryHandler,
-          options,
-        ),
-      options,
-    );
+    return run(0);
   }
 }

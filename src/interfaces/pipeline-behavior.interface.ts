@@ -1,9 +1,21 @@
 import { Command, Query } from '@nestjs/cqrs';
+import { MediatorExecuteOptions } from './execute-options.interface';
 
-export interface IPipelineBehavior {
+export type MediatorRequest<X = unknown> = Command<X> | Query<X>;
+
+export interface IPipelineBehavior<
+  TOptions extends object = MediatorExecuteOptions,
+> {
   handle<X>(
-    request: Command<X> | Query<X>,
+    request: MediatorRequest<X>,
     next: () => Promise<X>,
-    options?: any,
+    options?: TOptions,
   ): Promise<X>;
+
+  /**
+   * Optional filter. Return `false` to skip this behavior for a request,
+   * for example to run a behavior only for commands.
+   * When omitted, the behavior runs for every request.
+   */
+  appliesTo?(request: MediatorRequest): boolean;
 }
