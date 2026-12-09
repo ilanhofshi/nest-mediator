@@ -8,6 +8,11 @@ A mediator pattern implementation for NestJS with pipeline behaviors support. Th
 npm install nest-mediator
 ```
 
+## Requirements
+
+- NestJS 11 or 12 (`@nestjs/common`, `@nestjs/core` and `@nestjs/cqrs`). NestJS 10 is not supported, because `@nestjs/cqrs` 10 has no `Command` and `Query` classes.
+- With NestJS 12, which is published as ES modules, Node.js 20.19+ or 22.12+.
+
 ## Peer Dependencies
 
 This library requires the following peer dependencies:

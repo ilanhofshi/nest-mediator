@@ -8,8 +8,7 @@ type BehaviorType = Type<IPipelineBehavior>;
 function readSkippedBehaviors(target: object): readonly BehaviorType[] {
   return (
     (Reflect.getMetadata(SKIPPED_BEHAVIORS, target) as
-      | BehaviorType[]
-      | undefined) ?? []
+      BehaviorType[] | undefined) ?? []
   );
 }
 
