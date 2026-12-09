@@ -25,7 +25,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/ilanhofshi/nest-mediator.git"
+    "url": "git+https://github.com/ilanhofshi/nest-mediator.git"
   },
   "bugs": {
     "url": "https://github.com/ilanhofshi/nest-mediator/issues"
@@ -38,7 +38,8 @@
     "test": "vitest",
     "test:watch": "vitest --watch",
     "test:cov": "vitest --coverage",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "release": "npm publish --auth-type=web"
   },
   "peerDependencies": {
     "@nestjs/common": "^11.0.0 || ^12.0.0",
