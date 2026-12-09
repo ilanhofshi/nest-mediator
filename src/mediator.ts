@@ -1,6 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { CommandBus, QueryBus, Command, Query, EventBus } from '@nestjs/cqrs';
-import { PipelineBehaviorInvoker } from './pipeline.behavior.handler';
+import {
+  Command,
+  CommandBus,
+  EventBus,
+  IEvent,
+  Query,
+  QueryBus,
+  QueryHandlerNotFoundException,
+} from '@nestjs/cqrs';
+import { UnsupportedRequestError } from './errors';
+import { IMediatorExecuteOptions, MediatorRequest } from './interfaces';
+import { PipelineBehaviorInvoker } from './pipeline';
 
 @Injectable()
 export class Mediator {
@@ -8,31 +18,68 @@ export class Mediator {
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
     private readonly eventBus: EventBus,
-    private readonly pipelineBehaviorInvoker: PipelineBehaviorInvoker,
+    private readonly invoker: PipelineBehaviorInvoker,
   ) {}
 
   /**
-   * Execute a command and return the result
-   * @param commandOrQuery - The command or query to execute
-   * @returns Promise resolving to the result of the command or query
+   * Runs a command or query through the pipeline behaviors and its handler.
+   *
+   * Rejects with `UnsupportedRequestError` when the request is neither a
+   * `Command` nor a `Query` and no query handler accepts it.
    */
-  execute<X>(commandOrQuery: Command<X> | Query<X>, options?: any): Promise<X> {
-    if (commandOrQuery instanceof Command) {
-      return this.pipelineBehaviorInvoker.invoke(
-        commandOrQuery,
-        () => this.commandBus.execute(commandOrQuery),
-        options,
-      );
-    } else {
-      return this.pipelineBehaviorInvoker.invoke(
-        commandOrQuery,
-        () => this.queryBus.execute(commandOrQuery),
-        options,
-      );
+  execute<TResult>(
+    request: MediatorRequest<TResult>,
+    options?: IMediatorExecuteOptions,
+  ): Promise<TResult> {
+    if (request === null || request === undefined) {
+      return Promise.reject(new UnsupportedRequestError(request));
+    }
+    return this.invoker.invoke(request, this.resolveHandler(request), options);
+  }
+
+  /** Publishes an event to its handlers. Events skip pipeline behaviors. */
+  publish<TEvent extends IEvent>(event: TEvent): void {
+    this.eventBus.publish(event);
+  }
+
+  /** Publishes events in order. Events skip pipeline behaviors. */
+  publishAll<TEvent extends IEvent>(events: TEvent[]): void {
+    this.eventBus.publishAll(events);
+  }
+
+  private resolveHandler<TResult>(
+    request: MediatorRequest<TResult>,
+  ): () => Promise<TResult> {
+    if (request instanceof Command) {
+      return () => this.commandBus.execute(request);
+    }
+    if (request instanceof Query) {
+      return () => this.queryBus.execute(request);
+    }
+    // 0.0.x sent every non-Command to the QueryBus, so a plain class with a
+    // @QueryHandler still works.
+    return () => this.executeLegacyQuery(request);
+  }
+
+  private async executeLegacyQuery<TResult>(
+    request: MediatorRequest<TResult>,
+  ): Promise<TResult> {
+    try {
+      return await this.queryBus.execute(request);
+    } catch (error) {
+      if (this.isMissingHandlerFor(request, error)) {
+        throw new UnsupportedRequestError(request, { cause: error });
+      }
+      throw error;
     }
   }
 
-  publish(event: Event): void {
-    this.eventBus.publish(event);
+  /** True only when the QueryBus has no handler for this very request. */
+  private isMissingHandlerFor(request: object, error: unknown): boolean {
+    return (
+      error instanceof QueryHandlerNotFoundException &&
+      error.message ===
+        new QueryHandlerNotFoundException(request.constructor?.name).message
+    );
   }
 }

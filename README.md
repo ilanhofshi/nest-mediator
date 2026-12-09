@@ -8,6 +8,11 @@ A mediator pattern implementation for NestJS with pipeline behaviors support. Th
 npm install nest-mediator
 ```
 
+## Requirements
+
+- NestJS 11 or 12 (`@nestjs/common`, `@nestjs/core` and `@nestjs/cqrs`). NestJS 10 is not supported, because `@nestjs/cqrs` 10 has no `Command` and `Query` classes.
+- With NestJS 12, which is published as ES modules, Node.js 20.19+ or 22.12+.
+
 ## Peer Dependencies
 
 This library requires the following peer dependencies:
@@ -119,11 +124,27 @@ import { CreateUserHandler } from './commands/create-user.handler';
 import { GetUserHandler } from './queries/get-user.handler';
 
 @Module({
-  imports: [MediatorModule.forRoot()],
   providers: [CreateUserHandler, GetUserHandler],
 })
 export class UserModule {}
 ```
+
+Configure the mediator once, in your app module, with `global: true`. Feature modules can then inject `Mediator` without importing `MediatorModule`:
+
+```typescript
+@Module({
+  imports: [
+    MediatorModule.forRoot({
+      global: true,
+      pipelineBehaviors: [LoggingBehavior],
+    }),
+    UserModule,
+  ],
+})
+export class AppModule {}
+```
+
+`global` defaults to `false`, as in 0.0.x. Avoid calling `forRoot()` again in a feature module: each call with different options creates a separate `Mediator` with its own behaviors, so a bare `forRoot()` there runs requests with no behaviors at all.
 
 ### Using the Mediator
 
@@ -249,6 +270,65 @@ export class AppModule {}
 ```
 
 Behaviors execute in the order they are registered, wrapping around the actual command/query handler.
+
+### Injecting services into behaviors
+
+Behaviors are created inside `MediatorModule`. To inject providers from your own modules, pass those modules in `imports`:
+
+```typescript
+MediatorModule.forRoot({
+  imports: [DatabaseModule],
+  pipelineBehaviors: [TransactionBehavior],
+});
+```
+
+### Running a behavior only for some requests
+
+Implement `IConditionalPipelineBehavior` and its `appliesTo` method to choose which requests a behavior runs for:
+
+```typescript
+@Injectable()
+export class TransactionBehavior implements IConditionalPipelineBehavior {
+  constructor(private readonly db: Database) {}
+
+  appliesTo(request: MediatorRequest) {
+    return request instanceof Command; // commands only
+  }
+
+  async handle<T>(request: MediatorRequest<T>, next: () => Promise<T>) {
+    return this.db.transaction(() => next());
+  }
+}
+```
+
+Or skip behaviors for one command or query with `@SkipBehaviors`:
+
+```typescript
+@SkipBehaviors(LoggingBehavior)
+export class HealthCheckQuery extends Query<boolean> {}
+```
+
+Skipped behaviors add up: a subclass also skips what its parent class skips.
+
+### Typed options
+
+`IMediatorExecuteOptions` is empty by default, so any options object is accepted. Add typed keys with declaration merging:
+
+```typescript
+declare module 'nest-mediator' {
+  interface IMediatorExecuteOptions {
+    skipValidation?: boolean;
+  }
+}
+```
+
+### Events
+
+`mediator.publish(event)` and `mediator.publishAll(events)` send `IEvent` instances to their `@EventsHandler` handlers. Events do not pass through pipeline behaviors.
+
+### Requests should extend Command or Query
+
+Commands must extend `Command` and queries must extend `Query` from `@nestjs/cqrs`. For compatibility with 0.0.x, any other class is still sent to the `QueryBus`, so a plain class with a `@QueryHandler` keeps working. If no handler accepts it, `execute` rejects with an `UnsupportedRequestError` that says the request must extend `Command` or `Query`. It extends `QueryHandlerNotFoundException`, which 0.0.x raised here, so existing `catch` checks keep matching.
 
 ### Validation Behavior with Joi
 
@@ -389,13 +469,16 @@ Now any validator decorated with `@ValidatorFor(CommandOrQuery)` will be automat
 
 ```typescript
 interface IMediatorOptions {
-  pipelineBehaviors: Type<IPipelineBehavior>[];
+  pipelineBehaviors?: Type<IPipelineBehavior>[]; // outermost first
+  imports?: ModuleMetadata['imports']; // modules the behaviors inject from
+  global?: boolean; // default false, recommended true
 }
 ```
 
 ### Mediator
 
-- `execute<T>(commandOrQuery: Command<T> | Query<T>, options?: any): Promise<T>` - Executes a command or query through the pipeline with optional options passed to behaviors
+- `execute<T>(commandOrQuery: Command<T> | Query<T>, options?: IMediatorExecuteOptions): Promise<T>` - Executes a command or query through the pipeline with optional options passed to behaviors
+- `publish(event: IEvent): void` and `publishAll(events: IEvent[]): void` - Publish events to their handlers
 
 ### IPipelineBehavior
 
@@ -406,8 +489,13 @@ interface IPipelineBehavior {
   handle<T>(
     request: Command<T> | Query<T>,
     next: () => Promise<T>,
-    options?: any,
+    options?: IMediatorExecuteOptions,
   ): Promise<T>;
+}
+
+// Optional: run only for some requests
+interface IConditionalPipelineBehavior extends IPipelineBehavior {
+  appliesTo(request: Command<unknown> | Query<unknown>): boolean;
 }
 ```
 
