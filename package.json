@@ -8,6 +8,8 @@
   "types": "./dist/src/index.d.ts",
   "files": [
     "dist",
+    "!dist/**/*.tsbuildinfo",
+    "!dist/vitest.config.*",
     "README.md",
     "LICENSE"
   ],
