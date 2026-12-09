@@ -1,33 +1,28 @@
 import { DynamicModule, Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
-import { Mediator } from './mediator';
-import { PipelineBehaviorInvoker } from './pipeline.behavior.handler';
+import { PIPELINE_BEHAVIORS } from './constants';
 import { IMediatorOptions, IPipelineBehavior } from './interfaces';
-
-export const PIPELINE_BEHAVIORS = Symbol('PIPELINE_BEHAVIORS');
+import { Mediator } from './mediator';
+import { PipelineBehaviorInvoker, PipelineBehaviorSelector } from './pipeline';
 
 @Module({})
 export class MediatorModule {
-  static forRoot(options?: IMediatorOptions): DynamicModule {
-    const pipelineBehaviors = options?.pipelineBehaviors ?? [];
+  static forRoot(options: IMediatorOptions = {}): DynamicModule {
+    const { pipelineBehaviors = [], imports = [], global = false } = options;
 
     return {
       module: MediatorModule,
-      global: options?.global ?? true,
-      imports: [CqrsModule.forRoot(), ...(options?.imports ?? [])],
+      global,
+      imports: [CqrsModule.forRoot(), ...imports],
       providers: [
         ...pipelineBehaviors,
         {
           provide: PIPELINE_BEHAVIORS,
-          useFactory: (...pipes: IPipelineBehavior[]) => pipes,
+          useFactory: (...behaviors: IPipelineBehavior[]) => behaviors,
           inject: pipelineBehaviors,
         },
-        {
-          provide: PipelineBehaviorInvoker,
-          useFactory: (pipes: IPipelineBehavior[]) =>
-            new PipelineBehaviorInvoker(pipes),
-          inject: [PIPELINE_BEHAVIORS],
-        },
+        PipelineBehaviorSelector,
+        PipelineBehaviorInvoker,
         Mediator,
       ],
       exports: [Mediator, CqrsModule],

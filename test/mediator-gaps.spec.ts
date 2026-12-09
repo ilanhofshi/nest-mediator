@@ -13,8 +13,13 @@ import {
 } from '@nestjs/cqrs';
 import { MediatorModule } from '../src/mediator.module';
 import { Mediator } from '../src/mediator';
-import { SkipBehaviors } from '../src/skip-behaviors.decorator';
-import { IPipelineBehavior, MediatorRequest } from '../src/interfaces';
+import { SkipBehaviors } from '../src/decorators';
+import { UnsupportedRequestError } from '../src/errors';
+import {
+  IConditionalPipelineBehavior,
+  IPipelineBehavior,
+  MediatorRequest,
+} from '../src/interfaces';
 
 const log: string[] = [];
 
@@ -73,7 +78,7 @@ class Database {
 class DatabaseModule {}
 
 @Injectable()
-class TransactionBehavior implements IPipelineBehavior {
+class TransactionBehavior implements IConditionalPipelineBehavior {
   constructor(private readonly db: Database) {}
 
   appliesTo(request: MediatorRequest) {
@@ -121,6 +126,7 @@ describe('nest-mediator gaps', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         MediatorModule.forRoot({
+          global: true,
           imports: [DatabaseModule],
           pipelineBehaviors: [TraceBehavior, TransactionBehavior],
         }),
@@ -133,7 +139,7 @@ describe('nest-mediator gaps', () => {
     feature = moduleRef.get(FeatureController);
   });
 
-  it('is global: a feature module can inject Mediator without importing it', () => {
+  it('with global: true, a feature module can inject Mediator without importing it', () => {
     expect(feature.mediator).toBe(mediator);
   });
 
@@ -165,12 +171,14 @@ describe('nest-mediator gaps', () => {
     expect(log[0]).toBe('trace:ReadQuery:x');
   });
 
-  it('rejects a request that is neither a Command nor a Query', async () => {
+  it('rejects with a clear error when a non-request has no handler', async () => {
     class NotARequest {}
-    await expect(
-      mediator.execute(new NotARequest() as unknown as Query<string>),
-    ).rejects.toThrow(/NotARequest must extend Command or Query/);
-    expect(log).toEqual([]);
+    const attempt = () =>
+      mediator.execute(new NotARequest() as unknown as Query<string>);
+    await expect(attempt()).rejects.toThrow(UnsupportedRequestError);
+    await expect(attempt()).rejects.toThrow(
+      /NotARequest must extend Command or Query/,
+    );
   });
 
   it('publishes IEvent classes to their handlers', async () => {
@@ -181,11 +189,11 @@ describe('nest-mediator gaps', () => {
   });
 });
 
-describe('MediatorModule with global: false', () => {
-  it('is not visible to a feature module', async () => {
+describe('MediatorModule without global', () => {
+  it('is not global by default, as in 0.0.x', async () => {
     await expect(
       Test.createTestingModule({
-        imports: [MediatorModule.forRoot({ global: false }), FeatureModule],
+        imports: [MediatorModule.forRoot(), FeatureModule],
       }).compile(),
     ).rejects.toThrow();
   });

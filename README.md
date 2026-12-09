@@ -125,7 +125,7 @@ import { GetUserHandler } from './queries/get-user.handler';
 export class UserModule {}
 ```
 
-`MediatorModule.forRoot()` is global by default, so feature modules can inject `Mediator` without importing `MediatorModule` again. Pass `global: false` to opt out.
+Pass `global: true` to `MediatorModule.forRoot()` so feature modules can inject `Mediator` without importing `MediatorModule` again (recommended). It defaults to `false`, as in 0.0.x.
 
 ### Using the Mediator
 
@@ -265,11 +265,11 @@ MediatorModule.forRoot({
 
 ### Running a behavior only for some requests
 
-Implement `appliesTo` to choose which requests a behavior runs for:
+Implement `IConditionalPipelineBehavior` and its `appliesTo` method to choose which requests a behavior runs for:
 
 ```typescript
 @Injectable()
-export class TransactionBehavior implements IPipelineBehavior {
+export class TransactionBehavior implements IConditionalPipelineBehavior {
   constructor(private readonly db: Database) {}
 
   appliesTo(request: MediatorRequest) {
@@ -291,11 +291,11 @@ export class HealthCheckQuery extends Query<boolean> {}
 
 ### Typed options
 
-`MediatorExecuteOptions` accepts any key. Add typed keys with declaration merging:
+`IMediatorExecuteOptions` is empty by default, so any options object is accepted. Add typed keys with declaration merging:
 
 ```typescript
 declare module 'nest-mediator' {
-  interface MediatorExecuteOptions {
+  interface IMediatorExecuteOptions {
     skipValidation?: boolean;
   }
 }
@@ -305,9 +305,9 @@ declare module 'nest-mediator' {
 
 `mediator.publish(event)` and `mediator.publishAll(events)` send `IEvent` instances to their `@EventsHandler` handlers. Events do not pass through pipeline behaviors.
 
-### Requests must extend Command or Query
+### Requests should extend Command or Query
 
-Commands must extend `Command` and queries must extend `Query` from `@nestjs/cqrs`. Anything else is rejected with a `TypeError`, instead of being sent to the wrong bus.
+Commands must extend `Command` and queries must extend `Query` from `@nestjs/cqrs`. For compatibility with 0.0.x, any other class is still sent to the `QueryBus`, so a plain class with a `@QueryHandler` keeps working. If no handler accepts it, `execute` rejects with an `UnsupportedRequestError` (a `TypeError`) that says the request must extend `Command` or `Query`.
 
 ### Validation Behavior with Joi
 
@@ -450,13 +450,13 @@ Now any validator decorated with `@ValidatorFor(CommandOrQuery)` will be automat
 interface IMediatorOptions {
   pipelineBehaviors?: Type<IPipelineBehavior>[]; // outermost first
   imports?: ModuleMetadata['imports']; // modules the behaviors inject from
-  global?: boolean; // default true
+  global?: boolean; // default false, recommended true
 }
 ```
 
 ### Mediator
 
-- `execute<T>(commandOrQuery: Command<T> | Query<T>, options?: MediatorExecuteOptions): Promise<T>` - Executes a command or query through the pipeline with optional options passed to behaviors
+- `execute<T>(commandOrQuery: Command<T> | Query<T>, options?: IMediatorExecuteOptions): Promise<T>` - Executes a command or query through the pipeline with optional options passed to behaviors
 - `publish(event: IEvent): void` and `publishAll(events: IEvent[]): void` - Publish events to their handlers
 
 ### IPipelineBehavior
@@ -468,9 +468,13 @@ interface IPipelineBehavior {
   handle<T>(
     request: Command<T> | Query<T>,
     next: () => Promise<T>,
-    options?: MediatorExecuteOptions,
+    options?: IMediatorExecuteOptions,
   ): Promise<T>;
-  appliesTo?(request: Command<unknown> | Query<unknown>): boolean;
+}
+
+// Optional: run only for some requests
+interface IConditionalPipelineBehavior extends IPipelineBehavior {
+  appliesTo(request: Command<unknown> | Query<unknown>): boolean;
 }
 ```
 

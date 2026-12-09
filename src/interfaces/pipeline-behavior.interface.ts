@@ -1,21 +1,29 @@
-import { Command, Query } from '@nestjs/cqrs';
-import { MediatorExecuteOptions } from './execute-options.interface';
+import { IMediatorExecuteOptions } from './mediator-execute-options.interface';
+import { MediatorRequest } from './mediator-request.type';
 
-export type MediatorRequest<X = unknown> = Command<X> | Query<X>;
-
+/** Wraps the execution of every command and query. */
 export interface IPipelineBehavior<
-  TOptions extends object = MediatorExecuteOptions,
+  TOptions extends object = IMediatorExecuteOptions,
 > {
-  handle<X>(
-    request: MediatorRequest<X>,
-    next: () => Promise<X>,
+  handle<TResult>(
+    request: MediatorRequest<TResult>,
+    next: () => Promise<TResult>,
     options?: TOptions,
-  ): Promise<X>;
+  ): Promise<TResult>;
+}
 
-  /**
-   * Optional filter. Return `false` to skip this behavior for a request,
-   * for example to run a behavior only for commands.
-   * When omitted, the behavior runs for every request.
-   */
-  appliesTo?(request: MediatorRequest): boolean;
+/** A behavior that runs only for the requests it accepts. */
+export interface IConditionalPipelineBehavior<
+  TOptions extends object = IMediatorExecuteOptions,
+> extends IPipelineBehavior<TOptions> {
+  appliesTo(request: MediatorRequest): boolean;
+}
+
+export function isConditionalPipelineBehavior(
+  behavior: IPipelineBehavior,
+): behavior is IConditionalPipelineBehavior {
+  return (
+    typeof (behavior as Partial<IConditionalPipelineBehavior>).appliesTo ===
+    'function'
+  );
 }
