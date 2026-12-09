@@ -8,70 +8,64 @@ import {
 } from '../interfaces';
 import { PipelineBehaviorSelector } from './pipeline-behavior-selector';
 
-/** Runs a request through the selected pipeline behaviors, then its handler. */
+/** Runs a request through the pipeline behaviors, then its handler. */
 @Injectable()
 export class PipelineBehaviorInvoker {
-  private readonly pipes: IPipelineBehavior[];
+  /** The pipeline as a linked list, outermost behavior first. */
+  handlers: IPipelineBehaviorHandler[] = [];
 
   constructor(
     @Inject(PIPELINE_BEHAVIORS) pipes: readonly IPipelineBehavior[],
     @Optional()
     private readonly selector: PipelineBehaviorSelector = new PipelineBehaviorSelector(),
   ) {
-    this.pipes = [...pipes];
+    pipes.forEach((pipe) => this.addPipe(pipe));
   }
 
   /** Registered behaviors, outermost first. */
   get behaviors(): readonly IPipelineBehavior[] {
-    return this.pipes;
+    return this.handlers.map((handler) => handler.pipe);
   }
 
   addPipe(pipe: IPipelineBehavior): void {
-    this.pipes.push(pipe);
+    const handler: IPipelineBehaviorHandler = { pipe, next: null };
+    const last = this.handlers.at(-1);
+    if (last) last.next = handler;
+    this.handlers.push(handler);
   }
 
   invoke<TResult>(
     request: MediatorRequest<TResult>,
-    handler: () => Promise<TResult>,
+    commandOrQueryHandler: () => Promise<TResult>,
     options?: IMediatorExecuteOptions,
   ): Promise<TResult> {
-    const pipeline = this.selector.select(this.pipes, request);
-
-    const next = (index: number): Promise<TResult> =>
-      index < pipeline.length
-        ? pipeline[index].handle(request, () => next(index + 1), options)
-        : handler();
-
-    return next(0);
-  }
-
-  /**
-   * @deprecated Kept for compatibility with 0.0.x. Use `behaviors`.
-   * Returns the behaviors as the old linked list.
-   */
-  get handlers(): IPipelineBehaviorHandler[] {
-    const handlers = this.pipes.map(
-      (pipe): IPipelineBehaviorHandler => ({ pipe, next: null }),
+    return this.invokeNext(
+      request,
+      this.handlers[0],
+      commandOrQueryHandler,
+      options,
     );
-    handlers.forEach((handler, i) => (handler.next = handlers[i + 1] ?? null));
-    return handlers;
   }
 
-  /**
-   * @deprecated Kept for compatibility with 0.0.x. Use `invoke`.
-   * Runs the chain starting at `pipeHandler`, without behavior selection.
-   */
+  /** Runs the chain from `pipeHandler` on, skipping behaviors that do not apply. */
   invokeNext<TResult>(
     request: MediatorRequest<TResult>,
     pipeHandler: IPipelineBehaviorHandler | null | undefined,
-    handler: () => Promise<TResult>,
+    commandOrQueryHandler: () => Promise<TResult>,
     options?: IMediatorExecuteOptions,
   ): Promise<TResult> {
-    if (!pipeHandler) return handler();
-    return pipeHandler.pipe.handle(
-      request,
-      () => this.invokeNext(request, pipeHandler.next, handler, options),
-      options,
-    );
+    if (!pipeHandler) return commandOrQueryHandler();
+
+    const next = () =>
+      this.invokeNext(
+        request,
+        pipeHandler.next,
+        commandOrQueryHandler,
+        options,
+      );
+
+    return this.selector.shouldRun(pipeHandler.pipe, request)
+      ? pipeHandler.pipe.handle(request, next, options)
+      : next();
   }
 }

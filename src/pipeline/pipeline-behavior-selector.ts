@@ -6,19 +6,22 @@ import {
   isConditionalPipelineBehavior,
 } from '../interfaces';
 
-/** Decides which pipeline behaviors run for a request. */
+/** Decides whether a pipeline behavior runs for a request. */
 @Injectable()
 export class PipelineBehaviorSelector {
-  select(
-    behaviors: readonly IPipelineBehavior[],
+  shouldRun(behavior: IPipelineBehavior, request: MediatorRequest): boolean {
+    return (
+      !this.isSkipped(behavior, request) &&
+      (!isConditionalPipelineBehavior(behavior) || behavior.appliesTo(request))
+    );
+  }
+
+  private isSkipped(
+    behavior: IPipelineBehavior,
     request: MediatorRequest,
-  ): IPipelineBehavior[] {
-    const skipped = getSkippedBehaviors(request);
-    return behaviors.filter(
-      (behavior) =>
-        !skipped.some((type) => behavior instanceof type) &&
-        (!isConditionalPipelineBehavior(behavior) ||
-          behavior.appliesTo(request)),
+  ): boolean {
+    return getSkippedBehaviors(request).some(
+      (type) => behavior instanceof type,
     );
   }
 }

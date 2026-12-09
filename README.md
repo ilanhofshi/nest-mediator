@@ -119,13 +119,27 @@ import { CreateUserHandler } from './commands/create-user.handler';
 import { GetUserHandler } from './queries/get-user.handler';
 
 @Module({
-  imports: [MediatorModule.forRoot()],
   providers: [CreateUserHandler, GetUserHandler],
 })
 export class UserModule {}
 ```
 
-Pass `global: true` to `MediatorModule.forRoot()` so feature modules can inject `Mediator` without importing `MediatorModule` again (recommended). It defaults to `false`, as in 0.0.x.
+Configure the mediator once, in your app module, with `global: true`. Feature modules can then inject `Mediator` without importing `MediatorModule`:
+
+```typescript
+@Module({
+  imports: [
+    MediatorModule.forRoot({
+      global: true,
+      pipelineBehaviors: [LoggingBehavior],
+    }),
+    UserModule,
+  ],
+})
+export class AppModule {}
+```
+
+`global` defaults to `false`, as in 0.0.x. Avoid calling `forRoot()` again in a feature module: each call with different options creates a separate `Mediator` with its own behaviors, so a bare `forRoot()` there runs requests with no behaviors at all.
 
 ### Using the Mediator
 
@@ -289,6 +303,8 @@ Or skip behaviors for one command or query with `@SkipBehaviors`:
 export class HealthCheckQuery extends Query<boolean> {}
 ```
 
+Skipped behaviors add up: a subclass also skips what its parent class skips.
+
 ### Typed options
 
 `IMediatorExecuteOptions` is empty by default, so any options object is accepted. Add typed keys with declaration merging:
@@ -307,7 +323,7 @@ declare module 'nest-mediator' {
 
 ### Requests should extend Command or Query
 
-Commands must extend `Command` and queries must extend `Query` from `@nestjs/cqrs`. For compatibility with 0.0.x, any other class is still sent to the `QueryBus`, so a plain class with a `@QueryHandler` keeps working. If no handler accepts it, `execute` rejects with an `UnsupportedRequestError` (a `TypeError`) that says the request must extend `Command` or `Query`.
+Commands must extend `Command` and queries must extend `Query` from `@nestjs/cqrs`. For compatibility with 0.0.x, any other class is still sent to the `QueryBus`, so a plain class with a `@QueryHandler` keeps working. If no handler accepts it, `execute` rejects with an `UnsupportedRequestError` that says the request must extend `Command` or `Query`. It extends `QueryHandlerNotFoundException`, which 0.0.x raised here, so existing `catch` checks keep matching.
 
 ### Validation Behavior with Joi
 

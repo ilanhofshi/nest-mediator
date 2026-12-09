@@ -5,14 +5,18 @@ import { IMediatorOptions, IPipelineBehavior } from './interfaces';
 import { Mediator } from './mediator';
 import { PipelineBehaviorInvoker, PipelineBehaviorSelector } from './pipeline';
 
+// Kept here so the 0.0.x import path of the token keeps working.
+export { PIPELINE_BEHAVIORS } from './constants';
+
 @Module({})
 export class MediatorModule {
-  static forRoot(options: IMediatorOptions = {}): DynamicModule {
-    const { pipelineBehaviors = [], imports = [], global = false } = options;
+  static forRoot(options?: IMediatorOptions): DynamicModule {
+    const pipelineBehaviors = options?.pipelineBehaviors ?? [];
+    const imports = options?.imports ?? [];
 
     return {
       module: MediatorModule,
-      global,
+      global: options?.global ?? false,
       imports: [CqrsModule.forRoot(), ...imports],
       providers: [
         ...pipelineBehaviors,

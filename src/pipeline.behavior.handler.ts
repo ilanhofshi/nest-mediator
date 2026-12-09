@@ -1,2 +1,2 @@
-/** @deprecated Kept so 0.0.x deep imports keep working. Import from 'nest-mediator'. */
+/** Kept so the 0.0.x import path keeps working. */
 export { PipelineBehaviorInvoker } from './pipeline/pipeline-behavior-invoker';

@@ -23,14 +23,18 @@ export class Mediator {
 
   /**
    * Runs a command or query through the pipeline behaviors and its handler.
-   * @throws UnsupportedRequestError when the request is neither a `Command` nor a `Query` and no query handler accepts it.
+   *
+   * Rejects with `UnsupportedRequestError` when the request is neither a
+   * `Command` nor a `Query` and no query handler accepts it.
    */
-  async execute<TResult>(
+  execute<TResult>(
     request: MediatorRequest<TResult>,
     options?: IMediatorExecuteOptions,
   ): Promise<TResult> {
-    const handler = this.resolveHandler(request);
-    return this.invoker.invoke(request, handler, options);
+    if (request === null || request === undefined) {
+      return Promise.reject(new UnsupportedRequestError(request));
+    }
+    return this.invoker.invoke(request, this.resolveHandler(request), options);
   }
 
   /** Publishes an event to its handlers. Events skip pipeline behaviors. */
@@ -53,20 +57,29 @@ export class Mediator {
       return () => this.queryBus.execute(request);
     }
     // 0.0.x sent every non-Command to the QueryBus, so a plain class with a
-    // @QueryHandler still works. Only a request nobody handles gets the clearer error.
-    return () => this.executeLegacyRequest(request);
+    // @QueryHandler still works.
+    return () => this.executeLegacyQuery(request);
   }
 
-  private async executeLegacyRequest<TResult>(
+  private async executeLegacyQuery<TResult>(
     request: MediatorRequest<TResult>,
   ): Promise<TResult> {
     try {
       return await this.queryBus.execute(request);
     } catch (error) {
-      if (error instanceof QueryHandlerNotFoundException) {
+      if (this.isMissingHandlerFor(request, error)) {
         throw new UnsupportedRequestError(request, { cause: error });
       }
       throw error;
     }
+  }
+
+  /** True only when the QueryBus has no handler for this very request. */
+  private isMissingHandlerFor(request: object, error: unknown): boolean {
+    return (
+      error instanceof QueryHandlerNotFoundException &&
+      error.message ===
+        new QueryHandlerNotFoundException(request.constructor?.name).message
+    );
   }
 }
